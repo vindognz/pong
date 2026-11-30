@@ -26,26 +26,6 @@
 
 #define COUNT(a) ((int) (sizeof(a) / sizeof((a)[0])))
 
-static const char *vert_src =
-    "#version 330 core\n"
-    "layout (location = 0) in vec2 aPos;\n"
-    "uniform mat4 uProjection;\n"
-    "uniform vec2 uPos;\n"
-    "uniform vec2 uSize;\n"
-    "void main()\n"
-    "{\n"
-    "\tgl_Position = uProjection * vec4(aPos * uSize + uPos, 0.0, 1.0);\n"
-    "}\n";
-
-static const char *frag_src =
-    "#version 330 core\n"
-    "out vec4 FragColor;\n"
-    "uniform vec3 uColor;\n"
-    "void main()\n"
-    "{\n"
-    "\tFragColor = vec4(uColor, 1.0);\n"
-    "}\n";
-
 /* bit 0 = a, bit 1 = b, ... bit 6 = g */
 static const unsigned char seg_masks[10] = {
     0x3F, /* 0: a b c d e f   */
@@ -174,6 +154,13 @@ static int rects_overlap(float ax, float ay, float aw, float ah,
         && fabsf(ay - by) < (ah + bh) / 2.0f;
 }
 
+static void serve(float *vx, float *vy, int dir) {
+    // random angle between -0.5 and 0.5 rad
+    float angle = ((float) rand() / (float) RAND_MAX - 0.5f);
+    *vx = dir * BALL_SPEED * cosf(angle);
+    *vy = BALL_SPEED * sinf(angle);
+}
+
 static float snd_paddle[SAMPLE_RATE / 10];
 static float snd_wall[SAMPLE_RATE / 12];
 static float snd_score[SAMPLE_RATE / 3];
@@ -194,11 +181,28 @@ static void play_sound(SDL_AudioStream *audio, const float *buf, int n)
     SDL_PutAudioStreamData(audio, buf, n * (int) sizeof(float));
 }
 
-static void serve(float *vx, float *vy, int dir) {
-    // random angle between -0.5 and 0.5 rad
-    float angle = ((float) rand() / (float) RAND_MAX - 0.5f);
-    *vx = dir * BALL_SPEED * cosf(angle);
-    *vy = BALL_SPEED * sinf(angle);
+static char *read_file(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        fprintf(stderr, "Could not open %s\n", path);
+        return NULL;
+    }
+
+    fseek(f, 0, SEEK_END);
+    long size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+
+    char *buf = malloc((size_t) size + 1);
+    if (!buf) {
+        fclose(f);
+        return NULL;
+    }
+
+    size_t got = fread(buf, 1, (size_t) size, f);
+    buf[got] = '\0';
+    fclose(f);
+    return buf;
 }
 
 int main(void) {
@@ -232,7 +236,18 @@ int main(void) {
 
     printf("GL version: %s\n", (const char *)glGetString(GL_VERSION));
 
-    GLuint program = create_program(vert_src, frag_src);
+    char *vsrc = read_file("shaders/rect.vert");
+    char *fsrc = read_file("shaders/rect.frag");
+
+    if (!vsrc || !fsrc) {
+        free(vsrc);
+        free(fsrc);
+        return 1;
+    }
+
+    GLuint program = create_program(vsrc, fsrc);
+    free(vsrc);
+    free(fsrc);
     if (!program) {
         return 1;
     }
