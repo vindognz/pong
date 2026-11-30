@@ -31,6 +31,13 @@
 #define SHAKE_AMP  3.0f  // pixels
 #define SHAKE_FREQ 80.0f // radians per second of timer
 
+#define TRAIL_LEN      12
+#define TRAIL_INTERVAL 0.012f
+
+#define BG_R 0.2f
+#define BG_G 0.2f
+#define BG_B 0.4f
+
 /* bit 0 = a, bit 1 = b, ... bit 6 = g */
 static const unsigned char seg_masks[10] = {
     0x3F, /* 0: a b c d e f   */
@@ -314,6 +321,11 @@ int main(void) {
     float shake_l = 0.0f;
     float shake_r = 0.0f;
 
+    float trail_x[TRAIL_LEN];
+    float trail_y[TRAIL_LEN];
+    int trail_count = 0;
+    float trail_timer = 0.0f;
+
     Uint64 last = SDL_GetTicksNS();
     
 
@@ -420,6 +432,7 @@ int main(void) {
             vx = 0.0f;
             vy = 0.0f;
             serve_timer = 1.0f;
+            trail_count = 0;
         }
 
 
@@ -465,8 +478,23 @@ int main(void) {
         if (right_y < min_y) right_y = min_y;
         if (right_y > max_y) right_y = max_y;
 
+        trail_timer += dt;
+        if (trail_timer >= TRAIL_INTERVAL) {
+            trail_timer -= TRAIL_INTERVAL;
 
-        glClearColor(0.2f, 0.2f, 0.4f, 1.0f);
+            /* shift everything one slot older, newest goes at index 0 */
+            memmove(&trail_x[1], &trail_x[0], (TRAIL_LEN - 1) * sizeof(float));
+            memmove(&trail_y[1], &trail_y[0], (TRAIL_LEN - 1) * sizeof(float));
+            
+            trail_x[0] = x;
+            trail_y[0] = y;
+
+            if (trail_count < TRAIL_LEN) {
+                trail_count ++;
+            }
+        }
+
+        glClearColor(BG_R, BG_G, BG_B, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
         glUseProgram(program);
@@ -478,6 +506,14 @@ int main(void) {
 
         float off_l = (shake_l > 0.0f) ? sinf(shake_l * SHAKE_FREQ) * SHAKE_AMP * (shake_l / SHAKE_TIME) : 0.0f;
         float off_r = (shake_r > 0.0f) ? sinf(shake_r * SHAKE_FREQ) * SHAKE_AMP * (shake_r / SHAKE_TIME) : 0.0f;
+
+        for (int i = trail_count - 1; i >= 0; i--) {
+            float f = 1.0f - (float) (i + 1) / (float) (TRAIL_LEN + 1);
+            float r = BG_R + (1.0f - BG_R) * f;
+            float g = BG_G + (1.0f - BG_G) * f;
+            float b = BG_B + (1.0f - BG_B) * f;
+            draw_rect(trail_x[i], trail_y[i], BALL_SIZE * f, BALL_SIZE * f, r, g, b);
+        }
 
         draw_rect(left_x  + off_l, left_y,  PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
         draw_rect(right_x + off_r, right_y, PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
