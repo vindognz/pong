@@ -18,6 +18,10 @@
 
 #define MAX_BOUNCE_ANGLE 1.0f // radians. ~57deg
 
+#define DIGIT_W 30.0f
+#define DIGIT_H 50.0f
+#define DIGIT_T 6.0f  // segment thickness
+
 static const char *vert_src =
     "#version 330 core\n"
     "layout (location = 0) in vec2 aPos;\n"
@@ -37,6 +41,67 @@ static const char *frag_src =
     "{\n"
     "\tFragColor = vec4(uColor, 1.0);\n"
     "}\n";
+
+/* bit 0 = a, bit 1 = b, ... bit 6 = g */
+static const unsigned char seg_masks[10] = {
+    0x3F, /* 0: a b c d e f   */
+    0x06, /* 1: b c           */
+    0x5B, /* 2: a b d e g     */
+    0x4F, /* 3: a b c d g     */
+    0x66, /* 4: b c f g       */
+    0x6D, /* 5: a c d f g     */
+    0x7D, /* 6: a c d e f g   */
+    0x07, /* 7: a b c         */
+    0x7F, /* 8: all seven     */
+    0x6F, /* 9: a b c d f g   */
+};
+
+static GLint pos_loc, size_loc, color_loc;
+
+static void draw_rect(float x, float y, float w, float h, float r, float g, float b) {
+    glUniform2f(pos_loc, x, y);
+    glUniform2f(size_loc, w, h);
+    glUniform3f(color_loc, r, g, b);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+static void draw_digit(int d, float cx, float cy)
+{
+    const float W = DIGIT_W, H = DIGIT_H, T = DIGIT_T;
+
+    /* x offset, y offset, width, height for segments a..g (relative to centre) */
+    float seg[7][4] = {
+        {  0.0f,           -(H - T) / 2.0f, W,    T       },  /* a */
+        {  (W - T) / 2.0f, -H / 4.0f,       T,    H / 2.0f }, /* b */
+        {  (W - T) / 2.0f,  H / 4.0f,       T,    H / 2.0f }, /* c */
+        {  0.0f,            (H - T) / 2.0f, W,    T       },  /* d */
+        { -(W - T) / 2.0f,  H / 4.0f,       T,    H / 2.0f }, /* e */
+        { -(W - T) / 2.0f, -H / 4.0f,       T,    H / 2.0f }, /* f */
+        {  0.0f,            0.0f,           W,    T       },  /* g */
+    };
+
+    for (int i = 0; i < 7; i++) {
+        if ((seg_masks[d] >> i) & 1) {
+            draw_rect(cx + seg[i][0], cy - seg[i][1], seg[i][2], seg[i][3], 1.0f, 1.0f, 1.0f);
+        }
+    }
+}
+
+static void draw_score(int n, float cx, float cy)
+{
+    if (n > 99) {
+        n = 99;
+    }
+
+    float gap = DIGIT_W + 12.0f;
+
+    if (n >= 10) {
+        draw_digit(n / 10, cx - gap / 2.0f, cy);
+        draw_digit(n % 10, cx + gap / 2.0f, cy);
+    } else {
+        draw_digit(n, cx, cy);
+    }
+}
 
 static GLuint compile_shader(GLenum type, const char *src) {
     GLuint shader = glCreateShader(type);
@@ -96,15 +161,6 @@ static void ortho(float *m, float left, float right, float top, float bottom) {
     m[12] = -(right + left) / (right - left);
     m[13] = -(top + bottom) / (top - bottom);
     m[15] = 1.0f;
-}
-
-static GLint pos_loc, size_loc, color_loc;
-
-static void draw_rect(float x, float y, float w, float h, float r, float g, float b) {
-    glUniform2f(pos_loc, x, y);
-    glUniform2f(size_loc, w, h);
-    glUniform3f(color_loc, r, g, b);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
 static int rects_overlap(float ax, float ay, float aw, float ah,
@@ -327,6 +383,13 @@ int main(void) {
         draw_rect(left_x,  left_y,  PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
         draw_rect(right_x, right_y, PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
         draw_rect(x, y, BALL_SIZE, BALL_SIZE, 1.0f, 0.8f, 0.2f);
+
+        for (float dy = 10.0f; dy < WIN_H; dy += 30.0f) {
+            draw_rect(WIN_W / 2.0f, dy, 4.0f, 16.0f, 0.4f, 0.4f, 0.4f);
+        }
+
+        draw_score(score_l, WIN_W / 4.0f,        WIN_H - 50.0f);
+        draw_score(score_r, WIN_W * 3.0f / 4.0f, WIN_H - 50.0f);
 
         SDL_GL_SwapWindow(window);
     }
