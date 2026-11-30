@@ -296,6 +296,7 @@ int main(void) {
 
 
     SDL_AudioSpec spec = { SDL_AUDIO_F32, 1, SAMPLE_RATE };
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
     SDL_AudioStream *audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
     
     if (!audio) {
