@@ -27,6 +27,10 @@
 
 #define COUNT(a) ((int) (sizeof(a) / sizeof((a)[0])))
 
+#define SHAKE_TIME 0.15f // seconds
+#define SHAKE_AMP  3.0f  // pixels
+#define SHAKE_FREQ 80.0f // radians per second of timer
+
 /* bit 0 = a, bit 1 = b, ... bit 6 = g */
 static const unsigned char seg_masks[10] = {
     0x3F, /* 0: a b c d e f   */
@@ -307,6 +311,9 @@ int main(void) {
     float left_y  = WIN_H / 2.0f;
     float right_y = WIN_H / 2.0f;
 
+    float shake_l = 0.0f;
+    float shake_r = 0.0f;
+
     Uint64 last = SDL_GetTicksNS();
     
 
@@ -369,6 +376,8 @@ int main(void) {
         float dt   = (float) (now - last) / 1000000000.0f;
         last = now;
 
+        if (shake_l > 0.0f) shake_l -= dt;
+        if (shake_r > 0.0f) shake_r -= dt;
 
         float half = BALL_SIZE / 2.0f;
 
@@ -425,6 +434,7 @@ int main(void) {
             vy = BALL_SPEED * sinf(angle);
             x = left_x + (PADDLE_W + BALL_SIZE) / 2.0f;
             play_sound(audio, snd_paddle, COUNT(snd_paddle));
+            shake_l = SHAKE_TIME;
         }
 
         // right paddle
@@ -435,6 +445,7 @@ int main(void) {
             vy =  BALL_SPEED * sinf(angle);
             x = right_x - (PADDLE_W + BALL_SIZE) / 2.0f;
             play_sound(audio, snd_paddle, COUNT(snd_paddle));
+            shake_r = SHAKE_TIME;
         }
 
 
@@ -465,8 +476,11 @@ int main(void) {
             draw_rect(WIN_W / 2.0f, dy, 4.0f, 16.0f, 0.4f, 0.4f, 0.4f);
         }
 
-        draw_rect(left_x,  left_y,  PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
-        draw_rect(right_x, right_y, PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
+        float off_l = (shake_l > 0.0f) ? sinf(shake_l * SHAKE_FREQ) * SHAKE_AMP * (shake_l / SHAKE_TIME) : 0.0f;
+        float off_r = (shake_r > 0.0f) ? sinf(shake_r * SHAKE_FREQ) * SHAKE_AMP * (shake_r / SHAKE_TIME) : 0.0f;
+
+        draw_rect(left_x  + off_l, left_y,  PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
+        draw_rect(right_x + off_r, right_y, PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
         draw_rect(x, y, BALL_SIZE, BALL_SIZE, 1.0f, 0.8f, 0.2f);
 
         draw_score(score_l, WIN_W / 4.0f,        WIN_H - 50.0f);
