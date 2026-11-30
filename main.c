@@ -24,6 +24,8 @@
 
 #define SAMPLE_RATE 44100
 
+#define COUNT(a) ((int) (sizeof(a) / sizeof((a)[0])))
+
 static const char *vert_src =
     "#version 330 core\n"
     "layout (location = 0) in vec2 aPos;\n"
@@ -172,6 +174,26 @@ static int rects_overlap(float ax, float ay, float aw, float ah,
         && fabsf(ay - by) < (ah + bh) / 2.0f;
 }
 
+static float snd_paddle[SAMPLE_RATE / 10];
+static float snd_wall[SAMPLE_RATE / 12];
+static float snd_score[SAMPLE_RATE / 3];
+
+static void make_tone(float *buf, int n, float freq)
+{
+    for (int i = 0; i < n; i++) {
+        float t = (float) i / SAMPLE_RATE;
+        float square = (fmodf(t * freq, 1.0f) < 0.5f) ? 1.0f : -1.0f;
+        float fade = 1.0f - (float) i / n;
+        buf[i] = square * fade * 0.2f;
+    }
+}
+
+static void play_sound(SDL_AudioStream *audio, const float *buf, int n)
+{
+    SDL_ClearAudioStream(audio);
+    SDL_PutAudioStreamData(audio, buf, n * (int) sizeof(float));
+}
+
 static void serve(float *vx, float *vy, int dir) {
     // random angle between -0.5 and 0.5 rad
     float angle = ((float) rand() / (float) RAND_MAX - 0.5f);
@@ -283,17 +305,10 @@ int main(void) {
 
     SDL_ResumeAudioStreamDevice(audio);
 
-    /* 0.1s square wave beep at 440Hz*/
-    static float beep[SAMPLE_RATE / 10];
-    int beep_n = SAMPLE_RATE / 10;
-    for (int i = 0; i < beep_n; i++) {
-        float t = (float) i / SAMPLE_RATE;
-        float square = (fmodf(t * 440.0f, 1.0f) < 0.5f) ? 1.0f: -1.0f;
-        float fade = 1.0f - (float) i / beep_n;
-        beep[i] = square * fade * 0.2f;
-    }
 
-    SDL_PutAudioStreamData(audio, beep, sizeof(beep));
+    make_tone(snd_paddle, SAMPLE_RATE / 10, 660.0f);
+    make_tone(snd_wall,   SAMPLE_RATE / 12, 330.0f);
+    make_tone(snd_score,  SAMPLE_RATE /  3, 165.0f);
 
 
     int running = 1;
@@ -334,18 +349,22 @@ int main(void) {
         if (y - half < 0.0f) {
             y = half;
             vy = -vy;
+            play_sound(audio, snd_wall, COUNT(snd_wall));
         }
         if (y + half > WIN_H) {
             y = WIN_H - half;
             vy = -vy;
+            play_sound(audio, snd_wall, COUNT(snd_wall));
         }
 
         // ball left the court
         if (x + half < 0.0f || x - half > WIN_W) {
             if (x < 0.0f) {
                 score_r ++;
+                play_sound(audio, snd_score, COUNT(snd_score));
             } else {
                 score_l ++;
+                play_sound(audio, snd_score, COUNT(snd_score));
             }
 
             // serve towards the player that just lost the point
@@ -368,6 +387,7 @@ int main(void) {
             vx = BALL_SPEED * cosf(angle);
             vy = BALL_SPEED * sinf(angle);
             x = left_x + (PADDLE_W + BALL_SIZE) / 2.0f;
+            play_sound(audio, snd_paddle, COUNT(snd_paddle));
         }
 
         // right paddle
@@ -377,6 +397,7 @@ int main(void) {
             vx = -BALL_SPEED * cosf(angle);
             vy =  BALL_SPEED * sinf(angle);
             x = right_x - (PADDLE_W + BALL_SIZE) / 2.0f;
+            play_sound(audio, snd_paddle, COUNT(snd_paddle));
         }
 
 
