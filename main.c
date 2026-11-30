@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include <math.h>
+#include <string.h>
 
 #define WIN_W 800
 #define WIN_H 600
@@ -205,6 +206,26 @@ static char *read_file(const char *path)
     return buf;
 }
 
+static char *read_shader(const char *name)
+{
+    const char *base = SDL_GetBasePath();
+    if (!base) {
+        base = ""; /* fall back to the cwd */
+    }
+
+    size_t len = strlen(base);
+    const char *sep = (len > 0 && base[len - 1] != '/') ? "/" : "";
+
+    char path[1024];
+    int n = snprintf(path, sizeof(path), "%s%sshaders/%s", base, sep, name);
+    if (n < 0 || (size_t) n >= sizeof(path)) {
+        fprintf(stderr, "Shader path too long: %s\n", name);
+        return NULL;
+    }
+
+    return read_file(path);
+}
+
 int main(void) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -236,8 +257,8 @@ int main(void) {
 
     printf("GL version: %s\n", (const char *)glGetString(GL_VERSION));
 
-    char *vsrc = read_file("shaders/rect.vert");
-    char *fsrc = read_file("shaders/rect.frag");
+    char *vsrc = read_shader("rect.vert");
+    char *fsrc = read_shader("rect.frag");
 
     if (!vsrc || !fsrc) {
         free(vsrc);
