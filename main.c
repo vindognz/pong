@@ -52,13 +52,18 @@ static const unsigned char seg_masks[10] = {
     0x6F, /* 9: a b c d f g   */
 };
 
-static GLint pos_loc, size_loc, color_loc;
+static GLint pos_loc, size_loc, color_loc, alpha_loc;
 
-static void draw_rect(float x, float y, float w, float h, float r, float g, float b) {
+static void draw_rect_a(float x, float y, float w, float h, float r, float g, float b, float a) {
     glUniform2f(pos_loc, x, y);
     glUniform2f(size_loc, w, h);
     glUniform3f(color_loc, r, g, b);
+    glUniform1f(alpha_loc, a);
     glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
+static void draw_rect(float x, float y, float w, float h, float r, float g, float b) {
+    draw_rect_a(x, y, w, h, r, g, b, 1.0f);
 }
 
 static void draw_digit(int d, float cx, float cy)
@@ -237,6 +242,38 @@ static char *read_shader(const char *name)
     return read_file(path);
 }
 
+#define MAX_PARTICLES 64
+
+typedef struct {
+    float x, y, vx, vy;
+    float life, max_life;
+} Particle;
+
+static Particle particles[MAX_PARTICLES];
+
+static float frand(void) {
+    return (float) rand() / (float) RAND_MAX;
+}
+
+static void spawn_puff(float x, float y, float dir) {
+    int to_spawn = 24;
+    for (int i = 0; i < MAX_PARTICLES && to_spawn > 0; i++) {
+        if (particles[i].life > 0.0f) {
+            continue;
+        }
+
+        float angle = (frand() - 0.5f) * 2.0f; // spread around the outward direction
+        float speed = 40.0f + frand() * 120.0f;
+        particles[i].x = x;
+        particles[i].y = y + (frand() - 0.5f) * BALL_SIZE;
+        particles[i].vx = dir * speed * cosf(angle);
+        particles[i].vy = speed * sinf(angle);
+        particles[i].max_life = 0.5f + frand() * 0.4f;
+        particles[i].life = particles[i].max_life;
+        to_spawn--;
+    }
+}
+
 int main(void) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -297,10 +334,13 @@ int main(void) {
     glUseProgram(program);
     glUniformMatrix4fv(proj_loc, 1, GL_FALSE, proj);
 
-
     pos_loc   = glGetUniformLocation(program, "uPos");
     size_loc  = glGetUniformLocation(program, "uSize");
     color_loc = glGetUniformLocation(program, "uColor");
+    alpha_loc = glGetUniformLocation(program, "uAlpha");
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     float x = WIN_W / 2.0f;
     float y = WIN_H / 2.0f;
@@ -419,11 +459,15 @@ int main(void) {
         if (x + half < 0.0f || x - half > WIN_W) {
             if (x < 0.0f) {
                 score_r ++;
-                play_sound(audio, snd_score, COUNT(snd_score));
             } else {
                 score_l ++;
-                play_sound(audio, snd_score, COUNT(snd_score));
             }
+
+            play_sound(audio, snd_score, COUNT(snd_score));
+
+            float edge_x = (x < 0.0f) ? 0.0f : (float) WIN_W;
+            float into_court = (x < 0.0f) ? 1.0f : -1.0f;
+            spawn_puff(edge_x, y, into_court);
 
             // serve towards the player that just lost the point
             serve_dir = (x < 0.0f) ? -1 : 1;
@@ -494,6 +538,18 @@ int main(void) {
             }
         }
 
+        for (int i = 0; i < MAX_PARTICLES; i++) {
+            if (particles[i].life <= 0.0f) {
+                continue;
+            }
+
+            particles[i].life -= dt;
+            particles[i].x += particles[i].vx * dt;
+            particles[i].y += particles[i].vy * dt;
+            particles[i].vx -= particles[i].vx * 3.0f * dt; // drag
+            particles[i].vy -= particles[i].vy * 3.0f * dt;
+        }
+
         glClearColor(BG_R, BG_G, BG_B, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
@@ -513,6 +569,16 @@ int main(void) {
             float g = BG_G + (1.0f - BG_G) * f;
             float b = BG_B + (1.0f - BG_B) * f;
             draw_rect(trail_x[i], trail_y[i], BALL_SIZE * f, BALL_SIZE * f, r, g, b);
+        }
+
+        for (int i = 0; i < MAX_PARTICLES; i++) {
+            if (particles[i].life <= 0.0f) {
+                continue;
+            }
+
+            float t = particles[i].life / particles[i].max_life; // 1 -> 0
+            float size = 8.0f + 24.0f * (1.0f - t);
+            draw_rect_a(particles[i].x, particles[i].y, size, size, 0.8f, 0.8f, 0.85f, 0.5 * t);
         }
 
         draw_rect(left_x  + off_l, left_y,  PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
