@@ -22,6 +22,8 @@
 #define DIGIT_H 50.0f
 #define DIGIT_T 6.0f  // segment thickness
 
+#define SAMPLE_RATE 44100
+
 static const char *vert_src =
     "#version 330 core\n"
     "layout (location = 0) in vec2 aPos;\n"
@@ -178,7 +180,7 @@ static void serve(float *vx, float *vy, int dir) {
 }
 
 int main(void) {
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
     }
@@ -269,6 +271,29 @@ int main(void) {
 
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void *)0);
     glEnableVertexAttribArray(0);
+
+
+    SDL_AudioSpec spec = { SDL_AUDIO_F32, 1, SAMPLE_RATE };
+    SDL_AudioStream *audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+    
+    if (!audio) {
+        fprintf(stderr, "Audio open failed: %s\n", SDL_GetError());
+        return 1;
+    }
+
+    SDL_ResumeAudioStreamDevice(audio);
+
+    /* 0.1s square wave beep at 440Hz*/
+    static float beep[SAMPLE_RATE / 10];
+    int beep_n = SAMPLE_RATE / 10;
+    for (int i = 0; i < beep_n; i++) {
+        float t = (float) i / SAMPLE_RATE;
+        float square = (fmodf(t * 440.0f, 1.0f) < 0.5f) ? 1.0f: -1.0f;
+        float fade = 1.0f - (float) i / beep_n;
+        beep[i] = square * fade * 0.2f;
+    }
+
+    SDL_PutAudioStreamData(audio, beep, sizeof(beep));
 
 
     int running = 1;
@@ -398,6 +423,7 @@ int main(void) {
 
     SDL_GL_DestroyContext(ctx);
     SDL_DestroyWindow(window);
+    SDL_DestroyAudioStream(audio);
     SDL_Quit();
     return 0;
 }
