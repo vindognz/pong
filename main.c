@@ -323,8 +323,6 @@ int main(void) {
                 score_l ++;
             }
 
-            printf("Score: %d - %d\n", score_l, score_r);
-
             // serve towards the player that just lost the point
             serve_dir = (x < 0.0f) ? -1 : 1;
             x = WIN_W / 2.0f;
@@ -380,13 +378,13 @@ int main(void) {
         glUseProgram(program);
         glBindVertexArray(vao);
 
-        draw_rect(left_x,  left_y,  PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
-        draw_rect(right_x, right_y, PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
-        draw_rect(x, y, BALL_SIZE, BALL_SIZE, 1.0f, 0.8f, 0.2f);
-
         for (float dy = 10.0f; dy < WIN_H; dy += 30.0f) {
             draw_rect(WIN_W / 2.0f, dy, 4.0f, 16.0f, 0.4f, 0.4f, 0.4f);
         }
+
+        draw_rect(left_x,  left_y,  PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
+        draw_rect(right_x, right_y, PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
+        draw_rect(x, y, BALL_SIZE, BALL_SIZE, 1.0f, 0.8f, 0.2f);
 
         draw_score(score_l, WIN_W / 4.0f,        WIN_H - 50.0f);
         draw_score(score_r, WIN_W * 3.0f / 4.0f, WIN_H - 50.0f);
