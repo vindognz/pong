@@ -14,8 +14,10 @@
 #define PADDLE_SPEED  400.0f
 #define PADDLE_MARGIN 30.0f
 
-#define BALL_SIZE  20.0f
-#define BALL_SPEED 400.0f
+#define BALL_SIZE       20.0f
+#define BALL_SPEED      400.0f
+#define BALL_SPEED_STEP 25.0f
+#define BALL_SPEED_MAX  800.0f
 
 #define MAX_BOUNCE_ANGLE 1.0f // radians. ~57deg
 
@@ -351,6 +353,7 @@ int main(void) {
     int score_l = 0;
     int score_r = 0;
     int serve_dir = 1;
+    float ball_speed = BALL_SPEED;
     float serve_timer = 1.0f; // seconds until the ball launches
 
     srand((unsigned) time(NULL));
@@ -408,6 +411,7 @@ int main(void) {
 
 
     int running = 1;
+    bool paused = false;
 
     while (running) {
         SDL_Event e;
@@ -420,6 +424,10 @@ int main(void) {
                 if (e.key.key == SDLK_ESCAPE) {
                     running = 0;
                 }
+
+                if ((e.key.key == SDLK_P || e.key.key == SDLK_SPACE) && !e.key.repeat) {
+                    paused = !paused;
+                }
             }
         }
 
@@ -427,6 +435,10 @@ int main(void) {
         Uint64 now = SDL_GetTicksNS();
         float dt   = (float) (now - last) / 1000000000.0f;
         last = now;
+
+        if (paused) {
+            dt = 0.0f;
+        }
 
         if (shake_l > 0.0f) shake_l -= dt;
         if (shake_r > 0.0f) shake_r -= dt;
@@ -477,6 +489,7 @@ int main(void) {
             vy = 0.0f;
             serve_timer = 1.0f;
             trail_count = 0;
+            ball_speed = BALL_SPEED;
         }
 
 
@@ -485,10 +498,11 @@ int main(void) {
 
         // left paddle
         if (vx < 0.0f && rects_overlap(x, y, BALL_SIZE, BALL_SIZE, left_x, left_y, PADDLE_W, PADDLE_H)) {
+            ball_speed = fminf(ball_speed + BALL_SPEED_STEP, BALL_SPEED_MAX);
             float offset = (y - left_y) / ((PADDLE_H + BALL_SIZE) / 2.0f);
             float angle = offset * MAX_BOUNCE_ANGLE;
-            vx = BALL_SPEED * cosf(angle);
-            vy = BALL_SPEED * sinf(angle);
+            vx = ball_speed * cosf(angle);
+            vy = ball_speed * sinf(angle);
             x = left_x + (PADDLE_W + BALL_SIZE) / 2.0f;
             play_sound(audio, snd_paddle, COUNT(snd_paddle));
             shake_l = SHAKE_TIME;
@@ -496,15 +510,16 @@ int main(void) {
 
         // right paddle
         if (vx > 0.0f && rects_overlap(x, y, BALL_SIZE, BALL_SIZE, right_x, right_y, PADDLE_W, PADDLE_H)) {
+            ball_speed = fminf(ball_speed + BALL_SPEED_STEP, BALL_SPEED_MAX);
             float offset = (y - right_y) / ((PADDLE_H + BALL_SIZE) / 2.0f);
             float angle = offset * MAX_BOUNCE_ANGLE;
-            vx = -BALL_SPEED * cosf(angle);
-            vy =  BALL_SPEED * sinf(angle);
+            vx = -ball_speed * cosf(angle);
+            vy =  ball_speed * sinf(angle);
             x = right_x - (PADDLE_W + BALL_SIZE) / 2.0f;
             play_sound(audio, snd_paddle, COUNT(snd_paddle));
             shake_r = SHAKE_TIME;
         }
-
+        
 
         const bool *keys = SDL_GetKeyboardState(NULL);
         
@@ -587,6 +602,11 @@ int main(void) {
 
         draw_score(score_l, WIN_W / 4.0f,        WIN_H - 50.0f);
         draw_score(score_r, WIN_W * 3.0f / 4.0f, WIN_H - 50.0f);
+
+        if (paused) {
+            draw_rect(WIN_W / 2.0f - 16.0f, WIN_H / 2.0f, 12.0f, 50.0f, 1.0f, 1.0f, 1.0f);
+            draw_rect(WIN_W / 2.0f + 16.0f, WIN_H / 2.0f, 12.0f, 50.0f, 1.0f, 1.0f, 1.0f);
+        }
 
         SDL_GL_SwapWindow(window);
     }
