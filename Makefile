@@ -1,8 +1,16 @@
-CFLAGS = -Wall -Wextra -std=c11 -g -Iglad/include $(shell pkg-config --cflags sdl3)
-LDLIBS = $(shell pkg-config --libs sdl3) -ldl -lm
+CC      = gcc
+CFLAGS  = -Wall -Wextra -std=c11 -g -MMD -Iglad/include $(shell pkg-config --cflags sdl3)
+LDLIBS  = $(shell pkg-config --libs sdl3) -ldl -lm
+SRCS    = main.c audio.c glad/src/glad.c
+OBJS    = $(SRCS:.c=.o)
 
-pong: main.c glad/src/glad.c
-	gcc $(CFLAGS) main.c glad/src/glad.c -o pong.elf $(LDLIBS)
+pong.elf: $(OBJS)
+	$(CC) $(OBJS) -o pong.elf $(LDLIBS)
+
+%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -f pong.elf
+	rm -f pong.elf $(OBJS) $(OBJS:.o=.d)
+
+-include $(OBJS:.o=.d)

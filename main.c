@@ -5,6 +5,7 @@
 #include <time.h>
 #include <math.h>
 #include <string.h>
+#include "audio.h"
 
 #define WIN_W 800
 #define WIN_H 600
@@ -24,10 +25,6 @@
 #define DIGIT_W 30.0f
 #define DIGIT_H 50.0f
 #define DIGIT_T 6.0f  // segment thickness
-
-#define SAMPLE_RATE 44100
-
-#define COUNT(a) ((int) (sizeof(a) / sizeof((a)[0])))
 
 #define SHAKE_TIME 0.15f // seconds
 #define SHAKE_AMP  3.0f  // pixels
@@ -216,26 +213,6 @@ static void serve(float *vx, float *vy, int dir) {
     float angle = ((float) rand() / (float) RAND_MAX - 0.5f);
     *vx = dir * BALL_SPEED * cosf(angle);
     *vy = BALL_SPEED * sinf(angle);
-}
-
-static float snd_paddle[SAMPLE_RATE / 10];
-static float snd_wall[SAMPLE_RATE / 12];
-static float snd_score[SAMPLE_RATE / 3];
-
-static void make_tone(float *buf, int n, float freq)
-{
-    for (int i = 0; i < n; i++) {
-        float t = (float) i / SAMPLE_RATE;
-        float square = (fmodf(t * freq, 1.0f) < 0.5f) ? 1.0f : -1.0f;
-        float fade = 1.0f - (float) i / n;
-        buf[i] = square * fade * 0.2f;
-    }
-}
-
-static void play_sound(SDL_AudioStream *audio, const float *buf, int n)
-{
-    SDL_ClearAudioStream(audio);
-    SDL_PutAudioStreamData(audio, buf, n * (int) sizeof(float));
 }
 
 static char *read_file(const char *path)
@@ -430,22 +407,9 @@ int main(void) {
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void *)0);
     glEnableVertexAttribArray(0);
 
-
-    SDL_AudioSpec spec = { SDL_AUDIO_F32, 1, SAMPLE_RATE };
-    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "512");
-    SDL_AudioStream *audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
-    
-    if (!audio) {
-        fprintf(stderr, "Audio open failed: %s\n", SDL_GetError());
+    if (!audio_init()) {
         return 1;
     }
-
-    SDL_ResumeAudioStreamDevice(audio);
-
-
-    make_tone(snd_paddle, SAMPLE_RATE / 10, 660.0f);
-    make_tone(snd_wall,   SAMPLE_RATE / 12, 330.0f);
-    make_tone(snd_score,  SAMPLE_RATE /  3, 165.0f);
 
     int running = 1;
     int winner = 0; // 0 = none, 1 = left, 2 = right
@@ -514,12 +478,12 @@ int main(void) {
         if (y - half < 0.0f) {
             y = half;
             vy = -vy;
-            play_sound(audio, snd_wall, COUNT(snd_wall));
+            audio_play(SND_WALL);
         }
         if (y + half > WIN_H) {
             y = WIN_H - half;
             vy = -vy;
-            play_sound(audio, snd_wall, COUNT(snd_wall));
+            audio_play(SND_WALL);
         }
 
         // ball left the court
@@ -533,7 +497,7 @@ int main(void) {
             if (score_l >= WIN_SCORE) winner = 1;
             if (score_r >= WIN_SCORE) winner = 2;
 
-            play_sound(audio, snd_score, COUNT(snd_score));
+            audio_play(SND_SCORE);
 
             float edge_x = (x < 0.0f) ? 0.0f : (float) WIN_W;
             float into_court = (x < 0.0f) ? 1.0f : -1.0f;
@@ -562,7 +526,7 @@ int main(void) {
             vx = ball_speed * cosf(angle);
             vy = ball_speed * sinf(angle);
             x = left_x + (PADDLE_W + BALL_SIZE) / 2.0f;
-            play_sound(audio, snd_paddle, COUNT(snd_paddle));
+            audio_play(SND_PADDLE);
             shake_l = SHAKE_TIME;
         }
 
@@ -574,7 +538,7 @@ int main(void) {
             vx = -ball_speed * cosf(angle);
             vy =  ball_speed * sinf(angle);
             x = right_x - (PADDLE_W + BALL_SIZE) / 2.0f;
-            play_sound(audio, snd_paddle, COUNT(snd_paddle));
+            audio_play(SND_PADDLE);
             shake_r = SHAKE_TIME;
         }
 
@@ -710,7 +674,7 @@ int main(void) {
 
     SDL_GL_DestroyContext(ctx);
     SDL_DestroyWindow(window);
-    SDL_DestroyAudioStream(audio);
+    audio_shutdown();
     SDL_Quit();
     return 0;
 }
