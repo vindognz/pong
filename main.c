@@ -8,6 +8,7 @@
 
 #include "audio.h"
 #include "gfx.h"
+#include "text.h"
 
 #define WIN_W 800
 #define WIN_H 600
@@ -24,10 +25,6 @@
 
 #define MAX_BOUNCE_ANGLE 1.0f // radians. ~57deg
 
-#define DIGIT_W 30.0f
-#define DIGIT_H 50.0f
-#define DIGIT_T 6.0f  // segment thickness
-
 #define SHAKE_TIME 0.15f // seconds
 #define SHAKE_AMP  3.0f  // pixels
 #define SHAKE_FREQ 80.0f // radians per second of timer
@@ -40,94 +37,6 @@
 #define BG_B 0.4f
 
 #define WIN_SCORE 7
-
-/* bit 0 = a, bit 1 = b, ... bit 6 = g */
-static const unsigned char seg_masks[10] = {
-    0x3F, /* 0: a b c d e f   */
-    0x06, /* 1: b c           */
-    0x5B, /* 2: a b d e g     */
-    0x4F, /* 3: a b c d g     */
-    0x66, /* 4: b c f g       */
-    0x6D, /* 5: a c d f g     */
-    0x7D, /* 6: a c d e f g   */
-    0x07, /* 7: a b c         */
-    0x7F, /* 8: all seven     */
-    0x6F, /* 9: a b c d f g   */
-};
-
-/* 3x5 font, A-Z. One byte per row, top row first, bit 2 = left column. */
-static const unsigned char font3x5[26][5] = {
-    {2,5,7,5,5}, /* A */  {6,5,6,5,6}, /* B */  {3,4,4,4,3}, /* C */
-    {6,5,5,5,6}, /* D */  {7,4,6,4,7}, /* E */  {7,4,6,4,4}, /* F */
-    {3,4,5,5,3}, /* G */  {5,5,7,5,5}, /* H */  {7,2,2,2,7}, /* I */
-    {1,1,1,5,2}, /* J */  {5,5,6,5,5}, /* K */  {4,4,4,4,7}, /* L */
-    {5,7,7,5,5}, /* M */  {6,5,5,5,5}, /* N */  {2,5,5,5,2}, /* O */
-    {6,5,6,4,4}, /* P */  {2,5,5,6,3}, /* Q */  {6,5,6,5,5}, /* R */
-    {3,4,2,1,6}, /* S */  {7,2,2,2,2}, /* T */  {5,5,5,5,7}, /* U */
-    {5,5,5,5,2}, /* V */  {5,5,7,7,5}, /* W */  {5,5,2,5,5}, /* X */
-    {5,5,2,2,2}, /* Y */  {7,1,2,4,7}, /* Z */
-};
-
-static void draw_digit(int d, float cx, float cy)
-{
-    const float W = DIGIT_W, H = DIGIT_H, T = DIGIT_T;
-
-    /* x offset, y offset, width, height for segments a..g (relative to centre) */
-    float seg[7][4] = {
-        {  0.0f,           -(H - T) / 2.0f, W,    T       },  /* a */
-        {  (W - T) / 2.0f, -H / 4.0f,       T,    H / 2.0f }, /* b */
-        {  (W - T) / 2.0f,  H / 4.0f,       T,    H / 2.0f }, /* c */
-        {  0.0f,            (H - T) / 2.0f, W,    T       },  /* d */
-        { -(W - T) / 2.0f,  H / 4.0f,       T,    H / 2.0f }, /* e */
-        { -(W - T) / 2.0f, -H / 4.0f,       T,    H / 2.0f }, /* f */
-        {  0.0f,            0.0f,           W,    T       },  /* g */
-    };
-
-    for (int i = 0; i < 7; i++) {
-        if ((seg_masks[d] >> i) & 1) {
-            draw_rect(cx + seg[i][0], cy - seg[i][1], seg[i][2], seg[i][3], 1.0f, 1.0f, 1.0f);
-        }
-    }
-}
-
-static void draw_score(int n, float cx, float cy)
-{
-    if (n > 99) {
-        n = 99;
-    }
-
-    float gap = DIGIT_W + 12.0f;
-
-    if (n >= 10) {
-        draw_digit(n / 10, cx - gap / 2.0f, cy);
-        draw_digit(n % 10, cx + gap / 2.0f, cy);
-    } else {
-        draw_digit(n, cx, cy);
-    }
-}
-
-static void draw_text(const char *s, float cx, float cy, float px)
-{
-    int len = (int) strlen(s);
-    float total_w = (float) (len * 4 - 1) * px;  // 3 columns + 1 gap per char
-    float x0 = cx - total_w / 2.0f + px / 2.0f;
-
-    for (int i = 0; i < len; i++) {
-        char ch = s[i];
-        if (ch < 'A' || ch > 'Z') {
-            continue;  // spaces (and anything unsupported) = leave a gap
-        }
-        for (int row = 0; row < 5; row++) {
-            for (int col = 0; col < 3; col++) {
-                if ((font3x5[ch - 'A'][row] >> (2 - col)) & 1) {
-                    draw_rect(x0 + (float) (i * 4 + col) * px,
-                              cy + (float) (2 - row) * px,
-                              px, px, 1.0f, 1.0f, 1.0f);
-                }
-            }
-        }
-    }
-}
 
 static int rects_overlap(float ax, float ay, float aw, float ah,
                          float bx, float by, float bw, float bh)
@@ -456,16 +365,16 @@ int main(void) {
         int blink_off = fmodf(blink, 0.6f) >= 0.3f;
 
         if (!(winner == 1 && blink_off)) {
-            draw_score(score_l, WIN_W / 4.0f,        WIN_H - 50.0f);
+            text_draw_int(score_l, WIN_W / 4.0f, WIN_H - 50.0f, 10.0f);
         }
 
         if (!(winner == 2 && blink_off)) {
-            draw_score(score_r, WIN_W * 3.0f / 4.0f, WIN_H - 50.0f);
+            text_draw_int(score_r, WIN_W * 3.0f / 4.0f, WIN_H - 50.0f, 10.0f);
         }
 
         if (winner) {
-            draw_text(winner == 1 ? "LEFT WINS" : "RIGHT WINS", WIN_W / 2.0f, WIN_H / 2.0f + 40.0f, 8.0f);
-            draw_text("PRESS R TO RESTART", WIN_W / 2.0f, WIN_H / 2.0f - 40.0f, 4.0f);
+            text_draw(winner == 1 ? "LEFT WINS" : "RIGHT WINS", WIN_W / 2.0f, WIN_H / 2.0f + 40.0f, 8.0f);
+            text_draw("PRESS R TO RESTART", WIN_W / 2.0f, WIN_H / 2.0f - 40.0f, 4.0f);
         }
 
         if (paused) {
