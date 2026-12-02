@@ -40,6 +40,8 @@
 #define BG_G 0.2f
 #define BG_B 0.4f
 
+#define WIN_SCORE 7
+
 /* bit 0 = a, bit 1 = b, ... bit 6 = g */
 static const unsigned char seg_masks[10] = {
     0x3F, /* 0: a b c d e f   */
@@ -52,6 +54,19 @@ static const unsigned char seg_masks[10] = {
     0x07, /* 7: a b c         */
     0x7F, /* 8: all seven     */
     0x6F, /* 9: a b c d f g   */
+};
+
+/* 3x5 font, A-Z. One byte per row, top row first, bit 2 = left column. */
+static const unsigned char font3x5[26][5] = {
+    {2,5,7,5,5}, /* A */  {6,5,6,5,6}, /* B */  {3,4,4,4,3}, /* C */
+    {6,5,5,5,6}, /* D */  {7,4,6,4,7}, /* E */  {7,4,6,4,4}, /* F */
+    {3,4,5,5,3}, /* G */  {5,5,7,5,5}, /* H */  {7,2,2,2,7}, /* I */
+    {1,1,1,5,2}, /* J */  {5,5,6,5,5}, /* K */  {4,4,4,4,7}, /* L */
+    {5,7,7,5,5}, /* M */  {6,5,5,5,5}, /* N */  {2,5,5,5,2}, /* O */
+    {6,5,6,4,4}, /* P */  {2,5,5,6,3}, /* Q */  {6,5,6,5,5}, /* R */
+    {3,4,2,1,6}, /* S */  {7,2,2,2,2}, /* T */  {5,5,5,5,7}, /* U */
+    {5,5,5,5,2}, /* V */  {5,5,7,7,5}, /* W */  {5,5,2,5,5}, /* X */
+    {5,5,2,2,2}, /* Y */  {7,1,2,4,7}, /* Z */
 };
 
 static GLint pos_loc, size_loc, color_loc, alpha_loc;
@@ -103,6 +118,29 @@ static void draw_score(int n, float cx, float cy)
         draw_digit(n % 10, cx + gap / 2.0f, cy);
     } else {
         draw_digit(n, cx, cy);
+    }
+}
+
+static void draw_text(const char *s, float cx, float cy, float px)
+{
+    int len = (int) strlen(s);
+    float total_w = (float) (len * 4 - 1) * px;  // 3 columns + 1 gap per char
+    float x0 = cx - total_w / 2.0f + px / 2.0f;
+
+    for (int i = 0; i < len; i++) {
+        char ch = s[i];
+        if (ch < 'A' || ch > 'Z') {
+            continue;  // spaces (and anything unsupported) = leave a gap
+        }
+        for (int row = 0; row < 5; row++) {
+            for (int col = 0; col < 3; col++) {
+                if ((font3x5[ch - 'A'][row] >> (2 - col)) & 1) {
+                    draw_rect(x0 + (float) (i * 4 + col) * px,
+                              cy + (float) (2 - row) * px,
+                              px, px, 1.0f, 1.0f, 1.0f);
+                }
+            }
+        }
     }
 }
 
@@ -409,8 +447,9 @@ int main(void) {
     make_tone(snd_wall,   SAMPLE_RATE / 12, 330.0f);
     make_tone(snd_score,  SAMPLE_RATE /  3, 165.0f);
 
-
     int running = 1;
+    int winner = 0; // 0 = none, 1 = left, 2 = right
+    float blink = 0.0f;
     bool paused = false;
 
     while (running) {
@@ -428,6 +467,20 @@ int main(void) {
                 if ((e.key.key == SDLK_P || e.key.key == SDLK_SPACE) && !e.key.repeat) {
                     paused = !paused;
                 }
+
+                if (winner && !e.key.repeat && (e.key.key == SDLK_R || e.key.key == SDLK_RETURN)) {
+                    score_l = 0;
+                    score_r = 0;
+                    winner = 0;
+                    ball_speed = BALL_SPEED;
+                    serve_dir = 1;
+                    serve_timer = 1.0f;
+                    x = WIN_W / 2.0f;
+                    y = WIN_H / 2.0f;
+                    vx = 0.0f;
+                    vy = 0.0f;
+                    trail_count = 0;
+                }
             }
         }
 
@@ -440,12 +493,14 @@ int main(void) {
             dt = 0.0f;
         }
 
+        blink += dt;
+
         if (shake_l > 0.0f) shake_l -= dt;
         if (shake_r > 0.0f) shake_r -= dt;
 
         float half = BALL_SIZE / 2.0f;
 
-        if (serve_timer > 0.0f) {
+        if (serve_timer > 0.0f && winner == 0) {
             serve_timer -= dt;
             if (serve_timer <= 0.0f) {
                 serve(&vx, &vy, serve_dir);
@@ -474,6 +529,9 @@ int main(void) {
             } else {
                 score_l ++;
             }
+
+            if (score_l >= WIN_SCORE) winner = 1;
+            if (score_r >= WIN_SCORE) winner = 2;
 
             play_sound(audio, snd_score, COUNT(snd_score));
 
@@ -519,7 +577,7 @@ int main(void) {
             play_sound(audio, snd_paddle, COUNT(snd_paddle));
             shake_r = SHAKE_TIME;
         }
-        
+
 
         const bool *keys = SDL_GetKeyboardState(NULL);
         
@@ -598,10 +656,25 @@ int main(void) {
 
         draw_rect(left_x  + off_l, left_y,  PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
         draw_rect(right_x + off_r, right_y, PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
-        draw_rect(x, y, BALL_SIZE, BALL_SIZE, 1.0f, 0.8f, 0.2f);
 
-        draw_score(score_l, WIN_W / 4.0f,        WIN_H - 50.0f);
-        draw_score(score_r, WIN_W * 3.0f / 4.0f, WIN_H - 50.0f);
+        if (!winner) {
+            draw_rect(x, y, BALL_SIZE, BALL_SIZE, 1.0f, 0.8f, 0.2f);
+        }
+
+        int blink_off = fmodf(blink, 0.6f) >= 0.3f;
+
+        if (!(winner == 1 && blink_off)) {
+            draw_score(score_l, WIN_W / 4.0f,        WIN_H - 50.0f);
+        }
+
+        if (!(winner == 2 && blink_off)) {
+            draw_score(score_r, WIN_W * 3.0f / 4.0f, WIN_H - 50.0f);
+        }
+
+        if (winner) {
+            draw_text(winner == 1 ? "LEFT WINS" : "RIGHT WINS", WIN_W / 2.0f, WIN_H / 2.0f + 40.0f, 8.0f);
+            draw_text("PRESS R TO RESTART", WIN_W / 2.0f, WIN_H / 2.0f - 40.0f, 4.0f);
+        }
 
         if (paused) {
             draw_rect(WIN_W / 2.0f - 16.0f, WIN_H / 2.0f, 12.0f, 50.0f, 1.0f, 1.0f, 1.0f);
