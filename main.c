@@ -5,7 +5,9 @@
 #include <time.h>
 #include <math.h>
 #include <string.h>
+
 #include "audio.h"
+#include "gfx.h"
 
 #define WIN_W 800
 #define WIN_H 600
@@ -65,20 +67,6 @@ static const unsigned char font3x5[26][5] = {
     {5,5,5,5,2}, /* V */  {5,5,7,7,5}, /* W */  {5,5,2,5,5}, /* X */
     {5,5,2,2,2}, /* Y */  {7,1,2,4,7}, /* Z */
 };
-
-static GLint pos_loc, size_loc, color_loc, alpha_loc;
-
-static void draw_rect_a(float x, float y, float w, float h, float r, float g, float b, float a) {
-    glUniform2f(pos_loc, x, y);
-    glUniform2f(size_loc, w, h);
-    glUniform3f(color_loc, r, g, b);
-    glUniform1f(alpha_loc, a);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-}
-
-static void draw_rect(float x, float y, float w, float h, float r, float g, float b) {
-    draw_rect_a(x, y, w, h, r, g, b, 1.0f);
-}
 
 static void draw_digit(int d, float cx, float cy)
 {
@@ -141,66 +129,6 @@ static void draw_text(const char *s, float cx, float cy, float px)
     }
 }
 
-static GLuint compile_shader(GLenum type, const char *src) {
-    GLuint shader = glCreateShader(type);
-    glShaderSource(shader, 1, &src, NULL);
-    glCompileShader(shader);
-
-    GLint ok;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[512];
-        glGetShaderInfoLog(shader, sizeof(log), NULL, log);
-        fprintf(stderr, "Shader compile error:\n%s\n", log);
-        glDeleteShader(shader);
-        return 0;
-    }
-    return shader;    
-}
-
-static GLuint create_program(const char *vsrc, const char *fsrc) {
-    GLuint vs = compile_shader(GL_VERTEX_SHADER, vsrc);
-    GLuint fs = compile_shader(GL_FRAGMENT_SHADER, fsrc);
-
-    if (!vs || !fs) {
-        glDeleteShader(vs);
-        glDeleteShader(fs);
-        return 0;
-    }
-
-    GLuint prog = glCreateProgram();
-    glAttachShader(prog, vs);
-    glAttachShader(prog, fs);
-    glLinkProgram(prog);
-
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-
-    GLint ok;
-    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[512];
-        glGetProgramInfoLog(prog, sizeof(log), NULL, log);
-        fprintf(stderr, "Program link error:\n%s\n", log);
-        glDeleteProgram(prog);
-        return 0;
-    }
-    return prog;
-}
-
-static void ortho(float *m, float left, float right, float top, float bottom) {
-    for (int i = 0; i < 16; i++) {
-        m[i] = 0.0f;
-    }
-
-    m[0]  = 2.0f / (right - left);
-    m[5]  = 2.0f / (top - bottom);
-    m[10] = -1.0f;
-    m[12] = -(right + left) / (right - left);
-    m[13] = -(top + bottom) / (top - bottom);
-    m[15] = 1.0f;
-}
-
 static int rects_overlap(float ax, float ay, float aw, float ah,
                          float bx, float by, float bw, float bh)
 {
@@ -213,50 +141,6 @@ static void serve(float *vx, float *vy, int dir) {
     float angle = ((float) rand() / (float) RAND_MAX - 0.5f);
     *vx = dir * BALL_SPEED * cosf(angle);
     *vy = BALL_SPEED * sinf(angle);
-}
-
-static char *read_file(const char *path)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        fprintf(stderr, "Could not open %s\n", path);
-        return NULL;
-    }
-
-    fseek(f, 0, SEEK_END);
-    long size = ftell(f);
-    fseek(f, 0, SEEK_SET);
-
-    char *buf = malloc((size_t) size + 1);
-    if (!buf) {
-        fclose(f);
-        return NULL;
-    }
-
-    size_t got = fread(buf, 1, (size_t) size, f);
-    buf[got] = '\0';
-    fclose(f);
-    return buf;
-}
-
-static char *read_shader(const char *name)
-{
-    const char *base = SDL_GetBasePath();
-    if (!base) {
-        base = ""; /* fall back to the cwd */
-    }
-
-    size_t len = strlen(base);
-    const char *sep = (len > 0 && base[len - 1] != '/') ? "/" : "";
-
-    char path[1024];
-    int n = snprintf(path, sizeof(path), "%s%sshaders/%s", base, sep, name);
-    if (n < 0 || (size_t) n >= sizeof(path)) {
-        fprintf(stderr, "Shader path too long: %s\n", name);
-        return NULL;
-    }
-
-    return read_file(path);
 }
 
 #define MAX_PARTICLES 64
@@ -322,42 +206,9 @@ int main(void) {
 
     printf("GL version: %s\n", (const char *)glGetString(GL_VERSION));
 
-    char *vsrc = read_shader("rect.vert");
-    char *fsrc = read_shader("rect.frag");
-
-    if (!vsrc || !fsrc) {
-        free(vsrc);
-        free(fsrc);
+    if (!gfx_init(WIN_W, WIN_H)) {
         return 1;
     }
-
-    GLuint program = create_program(vsrc, fsrc);
-    free(vsrc);
-    free(fsrc);
-    if (!program) {
-        return 1;
-    }
-    printf("Shader program OK (id %u)\n", program);
-
-
-    float proj[16];
-    ortho(proj, 0.0f, (float) WIN_W, (float) WIN_H, 0.0f);
-
-    GLint proj_loc = glGetUniformLocation(program, "uProjection");
-    if (proj_loc < 0) {
-        fprintf(stderr, "uProjection not found");
-    }
-
-    glUseProgram(program);
-    glUniformMatrix4fv(proj_loc, 1, GL_FALSE, proj);
-
-    pos_loc   = glGetUniformLocation(program, "uPos");
-    size_loc  = glGetUniformLocation(program, "uSize");
-    color_loc = glGetUniformLocation(program, "uColor");
-    alpha_loc = glGetUniformLocation(program, "uAlpha");
-
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     float x = WIN_W / 2.0f;
     float y = WIN_H / 2.0f;
@@ -385,27 +236,6 @@ int main(void) {
     float trail_timer = 0.0f;
 
     Uint64 last = SDL_GetTicksNS();
-    
-
-    float vertices[] = {
-        -0.5f, -0.5f,
-         0.5f, -0.5f,
-         0.5f,  0.5f,
-        -0.5f, -0.5f,
-         0.5f,  0.5f,
-        -0.5f,  0.5f,
-    };
-
-    GLuint vao, vbo;
-    glGenVertexArrays(1, &vao);
-    glBindVertexArray(vao);
-
-    glGenBuffers(1, &vbo);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
-
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), (void *)0);
-    glEnableVertexAttribArray(0);
 
     if (!audio_init()) {
         return 1;
@@ -587,31 +417,7 @@ int main(void) {
             particles[i].vy -= particles[i].vy * 3.0f * dt;
         }
 
-
-        int pw, ph;
-        SDL_GetWindowSizeInPixels(window, &pw, &ph);
-
-        float scale = fminf((float) pw / WIN_W, (float) ph / WIN_H);
-        int vw = (int) (WIN_W * scale);
-        int vh = (int) (WIN_H * scale);
-        int vx = (pw - vw) / 2;
-        int vy = (ph - vh) / 2;
-
-        /* black bars */
-        glDisable(GL_SCISSOR_TEST);
-        glViewport(0, 0, pw, ph);
-        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-
-        /* playfield, clipped to letterbox area */
-        glViewport(vx, vy, vw, vh);
-        glEnable(GL_SCISSOR_TEST);
-        glScissor(vx, vy, vw, vh);
-        glClearColor(BG_R, BG_G, BG_B, 1.0f);
-        glClear(GL_COLOR_BUFFER_BIT);
-
-        glUseProgram(program);
-        glBindVertexArray(vao);
+        gfx_begin_frame(window);
 
         for (float dy = 10.0f; dy < WIN_H; dy += 30.0f) {
             draw_rect(WIN_W / 2.0f, dy, 4.0f, 16.0f, 0.4f, 0.4f, 0.4f);
@@ -620,12 +426,14 @@ int main(void) {
         float off_l = (shake_l > 0.0f) ? sinf(shake_l * SHAKE_FREQ) * SHAKE_AMP * (shake_l / SHAKE_TIME) : 0.0f;
         float off_r = (shake_r > 0.0f) ? sinf(shake_r * SHAKE_FREQ) * SHAKE_AMP * (shake_r / SHAKE_TIME) : 0.0f;
 
-        for (int i = trail_count - 1; i >= 0; i--) {
-            float f = 1.0f - (float) (i + 1) / (float) (TRAIL_LEN + 1);
-            float r = BG_R + (1.0f - BG_R) * f;
-            float g = BG_G + (1.0f - BG_G) * f;
-            float b = BG_B + (1.0f - BG_B) * f;
-            draw_rect(trail_x[i], trail_y[i], BALL_SIZE * f, BALL_SIZE * f, r, g, b);
+        if (!winner) {
+            for (int i = trail_count - 1; i >= 0; i--) {
+                float f = 1.0f - (float) (i + 1) / (float) (TRAIL_LEN + 1);
+                float r = BG_R + (1.0f - BG_R) * f;
+                float g = BG_G + (1.0f - BG_G) * f;
+                float b = BG_B + (1.0f - BG_B) * f;
+                draw_rect(trail_x[i], trail_y[i], BALL_SIZE * f, BALL_SIZE * f, r, g, b);
+            }
         }
 
         for (int i = 0; i < MAX_PARTICLES; i++) {
@@ -635,7 +443,7 @@ int main(void) {
 
             float t = particles[i].life / particles[i].max_life; // 1 -> 0
             float size = 8.0f + 24.0f * (1.0f - t);
-            draw_rect_a(particles[i].x, particles[i].y, size, size, 0.8f, 0.8f, 0.85f, 0.5 * t);
+            draw_rect_a(particles[i].x, particles[i].y, size, size, 0.8f, 0.8f, 0.85f, 0.5f * t);
         }
 
         draw_rect(left_x  + off_l, left_y,  PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
@@ -668,9 +476,7 @@ int main(void) {
         SDL_GL_SwapWindow(window);
     }
 
-    glDeleteProgram(program);
-    glDeleteBuffers(1, &vbo);
-    glDeleteVertexArrays(1, &vao);
+    gfx_shutdown();
 
     SDL_GL_DestroyContext(ctx);
     SDL_DestroyWindow(window);
