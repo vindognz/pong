@@ -324,7 +324,7 @@ int main(void) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 
-    SDL_Window *window = SDL_CreateWindow("Pong", WIN_W, WIN_H, SDL_WINDOW_OPENGL);
+    SDL_Window *window = SDL_CreateWindow("Pong", WIN_W, WIN_H, SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
     if (!window) {
         fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
         return 1;
@@ -623,6 +623,26 @@ int main(void) {
             particles[i].vy -= particles[i].vy * 3.0f * dt;
         }
 
+
+        int pw, ph;
+        SDL_GetWindowSizeInPixels(window, &pw, &ph);
+
+        float scale = fminf((float) pw / WIN_W, (float) ph / WIN_H);
+        int vw = (int) (WIN_W * scale);
+        int vh = (int) (WIN_H * scale);
+        int vx = (pw - vw) / 2;
+        int vy = (ph - vh) / 2;
+
+        /* black bars */
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(0, 0, pw, ph);
+        glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        /* playfield, clipped to letterbox area */
+        glViewport(vx, vy, vw, vh);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(vx, vy, vw, vh);
         glClearColor(BG_R, BG_G, BG_B, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
