@@ -3,55 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include <math.h>
-#include <string.h>
 
 #include "audio.h"
+#include "game.h"
 #include "gfx.h"
-#include "text.h"
-#include "particles.h"
-
-#define WIN_W 800
-#define WIN_H 600
-
-#define PADDLE_W      20.0f
-#define PADDLE_H      100.0f
-#define PADDLE_SPEED  400.0f
-#define PADDLE_MARGIN 30.0f
-
-#define BALL_SIZE       20.0f
-#define BALL_SPEED      400.0f
-#define BALL_SPEED_STEP 25.0f
-#define BALL_SPEED_MAX  800.0f
-
-#define MAX_BOUNCE_ANGLE 1.0f // radians. ~57deg
-
-#define SHAKE_TIME 0.15f // seconds
-#define SHAKE_AMP  3.0f  // pixels
-#define SHAKE_FREQ 80.0f // radians per second of timer
-
-#define TRAIL_LEN      12
-#define TRAIL_INTERVAL 0.012f
-
-#define BG_R 0.2f
-#define BG_G 0.2f
-#define BG_B 0.4f
-
-#define WIN_SCORE 7
-
-static int rects_overlap(float ax, float ay, float aw, float ah,
-                         float bx, float by, float bw, float bh)
-{
-    return fabsf(ax - bx) < (aw + bw) / 2.0f
-        && fabsf(ay - by) < (ah + bh) / 2.0f;
-}
-
-static void serve(float *vx, float *vy, int dir) {
-    // random angle between -0.5 and 0.5 rad
-    float angle = ((float) rand() / (float) RAND_MAX - 0.5f);
-    *vx = dir * BALL_SPEED * cosf(angle);
-    *vy = BALL_SPEED * sinf(angle);
-}
 
 int main(void) {
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) {
@@ -82,47 +37,23 @@ int main(void) {
 
     SDL_GL_SetSwapInterval(1); /* vsync */
 
-    printf("GL version: %s\n", (const char *)glGetString(GL_VERSION));
+    printf("GL version: %s\n", (const char *) glGetString(GL_VERSION));
 
     if (!gfx_init(WIN_W, WIN_H)) {
         return 1;
     }
 
-    float x = WIN_W / 2.0f;
-    float y = WIN_H / 2.0f;
-
-    float vx = 0.0f; // pixels per second
-    float vy = 0.0f;
-
-    int score_l = 0;
-    int score_r = 0;
-    int serve_dir = 1;
-    float ball_speed = BALL_SPEED;
-    float serve_timer = 1.0f; // seconds until the ball launches
-
-    srand((unsigned) time(NULL));
-
-    float left_y  = WIN_H / 2.0f;
-    float right_y = WIN_H / 2.0f;
-
-    float shake_l = 0.0f;
-    float shake_r = 0.0f;
-
-    float trail_x[TRAIL_LEN];
-    float trail_y[TRAIL_LEN];
-    int trail_count = 0;
-    float trail_timer = 0.0f;
-
-    Uint64 last = SDL_GetTicksNS();
-
     if (!audio_init()) {
         return 1;
     }
 
+    srand((unsigned) time(NULL));
+
+    Game game;
+    game_init(&game);
+
+    Uint64 last = SDL_GetTicksNS();
     int running = 1;
-    int winner = 0; // 0 = none, 1 = left, 2 = right
-    float blink = 0.0f;
-    bool paused = false;
 
     while (running) {
         SDL_Event e;
@@ -131,208 +62,35 @@ int main(void) {
                 running = 0;
             }
 
-            if (e.type == SDL_EVENT_KEY_DOWN) {
+            if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
                 if (e.key.key == SDLK_ESCAPE) {
                     running = 0;
                 }
 
-                if ((e.key.key == SDLK_P || e.key.key == SDLK_SPACE) && !e.key.repeat) {
-                    paused = !paused;
+                if (e.key.key == SDLK_P || e.key.key == SDLK_SPACE) {
+                    game.paused = !game.paused;
                 }
 
-                if (winner && !e.key.repeat && (e.key.key == SDLK_R || e.key.key == SDLK_RETURN)) {
-                    score_l = 0;
-                    score_r = 0;
-                    winner = 0;
-                    ball_speed = BALL_SPEED;
-                    serve_dir = 1;
-                    serve_timer = 1.0f;
-                    x = WIN_W / 2.0f;
-                    y = WIN_H / 2.0f;
-                    vx = 0.0f;
-                    vy = 0.0f;
-                    trail_count = 0;
+                if (game.winner && (e.key.key == SDLK_R || e.key.key == SDLK_RETURN)) {
+                    game_restart(&game);
                 }
             }
         }
-
 
         Uint64 now = SDL_GetTicksNS();
-        float dt   = (float) (now - last) / 1000000000.0f;
+        float dt = (float) (now - last) / 1000000000.0f;
         last = now;
 
-        if (paused) {
-            dt = 0.0f;
-        }
-
-        blink += dt;
-
-        if (shake_l > 0.0f) shake_l -= dt;
-        if (shake_r > 0.0f) shake_r -= dt;
-
-        float half = BALL_SIZE / 2.0f;
-
-        if (serve_timer > 0.0f && winner == 0) {
-            serve_timer -= dt;
-            if (serve_timer <= 0.0f) {
-                serve(&vx, &vy, serve_dir);
-            }
-        }
-
-        x += vx * dt;
-        y += vy * dt;
-
-        // top and bottom walls
-        if (y - half < 0.0f) {
-            y = half;
-            vy = -vy;
-            audio_play(SND_WALL);
-        }
-        if (y + half > WIN_H) {
-            y = WIN_H - half;
-            vy = -vy;
-            audio_play(SND_WALL);
-        }
-
-        // ball left the court
-        if (x + half < 0.0f || x - half > WIN_W) {
-            if (x < 0.0f) {
-                score_r ++;
-            } else {
-                score_l ++;
-            }
-
-            if (score_l >= WIN_SCORE) winner = 1;
-            if (score_r >= WIN_SCORE) winner = 2;
-
-            audio_play(SND_SCORE);
-
-            float edge_x = (x < 0.0f) ? 0.0f : (float) WIN_W;
-            float into_court = (x < 0.0f) ? 1.0f : -1.0f;
-            particles_spawn_puff(edge_x, y, into_court, BALL_SIZE);
-
-            // serve towards the player that just lost the point
-            serve_dir = (x < 0.0f) ? -1 : 1;
-            x = WIN_W / 2.0f;
-            y = WIN_H / 2.0f;
-            vx = 0.0f;
-            vy = 0.0f;
-            serve_timer = 1.0f;
-            trail_count = 0;
-            ball_speed = BALL_SPEED;
-        }
-
-
-        float left_x  = PADDLE_MARGIN;
-        float right_x = WIN_W - PADDLE_MARGIN;
-
-        // left paddle
-        if (vx < 0.0f && rects_overlap(x, y, BALL_SIZE, BALL_SIZE, left_x, left_y, PADDLE_W, PADDLE_H)) {
-            ball_speed = fminf(ball_speed + BALL_SPEED_STEP, BALL_SPEED_MAX);
-            float offset = (y - left_y) / ((PADDLE_H + BALL_SIZE) / 2.0f);
-            float angle = offset * MAX_BOUNCE_ANGLE;
-            vx = ball_speed * cosf(angle);
-            vy = ball_speed * sinf(angle);
-            x = left_x + (PADDLE_W + BALL_SIZE) / 2.0f;
-            audio_play(SND_PADDLE);
-            shake_l = SHAKE_TIME;
-        }
-
-        // right paddle
-        if (vx > 0.0f && rects_overlap(x, y, BALL_SIZE, BALL_SIZE, right_x, right_y, PADDLE_W, PADDLE_H)) {
-            ball_speed = fminf(ball_speed + BALL_SPEED_STEP, BALL_SPEED_MAX);
-            float offset = (y - right_y) / ((PADDLE_H + BALL_SIZE) / 2.0f);
-            float angle = offset * MAX_BOUNCE_ANGLE;
-            vx = -ball_speed * cosf(angle);
-            vy =  ball_speed * sinf(angle);
-            x = right_x - (PADDLE_W + BALL_SIZE) / 2.0f;
-            audio_play(SND_PADDLE);
-            shake_r = SHAKE_TIME;
-        }
-
-
         const bool *keys = SDL_GetKeyboardState(NULL);
-        
-        if (keys[SDL_SCANCODE_W])    left_y  += PADDLE_SPEED * dt;
-        if (keys[SDL_SCANCODE_S])    left_y  -= PADDLE_SPEED * dt;
-        if (keys[SDL_SCANCODE_UP])   right_y += PADDLE_SPEED * dt;
-        if (keys[SDL_SCANCODE_DOWN]) right_y -= PADDLE_SPEED * dt;
+        Input in = {
+            .left  = keys[SDL_SCANCODE_W]  - keys[SDL_SCANCODE_S],
+            .right = keys[SDL_SCANCODE_UP] - keys[SDL_SCANCODE_DOWN],
+        };
 
-        // keep the paddles on screen
-        float min_y = PADDLE_H / 2.0f;
-        float max_y = WIN_H - PADDLE_H / 2.0f;
-
-        if (left_y  < min_y) left_y  = min_y;
-        if (left_y  > max_y) left_y  = max_y;
-        if (right_y < min_y) right_y = min_y;
-        if (right_y > max_y) right_y = max_y;
-
-        trail_timer += dt;
-        if (trail_timer >= TRAIL_INTERVAL) {
-            trail_timer -= TRAIL_INTERVAL;
-
-            /* shift everything one slot older, newest goes at index 0 */
-            memmove(&trail_x[1], &trail_x[0], (TRAIL_LEN - 1) * sizeof(float));
-            memmove(&trail_y[1], &trail_y[0], (TRAIL_LEN - 1) * sizeof(float));
-            
-            trail_x[0] = x;
-            trail_y[0] = y;
-
-            if (trail_count < TRAIL_LEN) {
-                trail_count ++;
-            }
-        }
-
-        particles_update(dt);
+        game_update(&game, dt, in);
 
         gfx_begin_frame(window);
-
-        for (float dy = 10.0f; dy < WIN_H; dy += 30.0f) {
-            draw_rect(WIN_W / 2.0f, dy, 4.0f, 16.0f, 0.4f, 0.4f, 0.4f);
-        }
-
-        float off_l = (shake_l > 0.0f) ? sinf(shake_l * SHAKE_FREQ) * SHAKE_AMP * (shake_l / SHAKE_TIME) : 0.0f;
-        float off_r = (shake_r > 0.0f) ? sinf(shake_r * SHAKE_FREQ) * SHAKE_AMP * (shake_r / SHAKE_TIME) : 0.0f;
-
-        if (!winner) {
-            for (int i = trail_count - 1; i >= 0; i--) {
-                float f = 1.0f - (float) (i + 1) / (float) (TRAIL_LEN + 1);
-                float r = BG_R + (1.0f - BG_R) * f;
-                float g = BG_G + (1.0f - BG_G) * f;
-                float b = BG_B + (1.0f - BG_B) * f;
-                draw_rect(trail_x[i], trail_y[i], BALL_SIZE * f, BALL_SIZE * f, r, g, b);
-            }
-        }
-
-        particles_draw();
-
-        draw_rect(left_x  + off_l, left_y,  PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
-        draw_rect(right_x + off_r, right_y, PADDLE_W, PADDLE_H, 1.0f, 1.0f, 1.0f);
-
-        if (!winner) {
-            draw_rect(x, y, BALL_SIZE, BALL_SIZE, 1.0f, 0.8f, 0.2f);
-        }
-
-        int blink_off = fmodf(blink, 0.6f) >= 0.3f;
-
-        if (!(winner == 1 && blink_off)) {
-            text_draw_int(score_l, WIN_W / 4.0f, WIN_H - 50.0f, 10.0f);
-        }
-
-        if (!(winner == 2 && blink_off)) {
-            text_draw_int(score_r, WIN_W * 3.0f / 4.0f, WIN_H - 50.0f, 10.0f);
-        }
-
-        if (winner) {
-            text_draw(winner == 1 ? "LEFT WINS" : "RIGHT WINS", WIN_W / 2.0f, WIN_H / 2.0f + 40.0f, 8.0f);
-            text_draw("PRESS R TO RESTART", WIN_W / 2.0f, WIN_H / 2.0f - 40.0f, 4.0f);
-        }
-
-        if (paused) {
-            draw_rect(WIN_W / 2.0f - 16.0f, WIN_H / 2.0f, 12.0f, 50.0f, 1.0f, 1.0f, 1.0f);
-            draw_rect(WIN_W / 2.0f + 16.0f, WIN_H / 2.0f, 12.0f, 50.0f, 1.0f, 1.0f, 1.0f);
-        }
-
+        game_render(&game);
         SDL_GL_SwapWindow(window);
     }
 
